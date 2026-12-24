@@ -9,7 +9,7 @@
   <a href="COPYING"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"></a>
   <a href="https://www.android.com"><img src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white" alt="Platform: Android"></a>
   <a href="https://github.com/cateners/tiny_container"><img src="https://img.shields.io/badge/Fork%20of-Tiny%20Container-orange" alt="Fork of Tiny Container"></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/Version-1.2.0-purple" alt="Version 1.2.0"></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/Version-1.2.1-purple" alt="Version 1.2.1"></a>
   <a href="https://github.com/termux/termux-app"><img src="https://img.shields.io/badge/Terminal-Termux%20engine-77b300" alt="Termux terminal engine"></a>
   <a href="#"><img src="https://img.shields.io/badge/Linux-Terminal-black?logo=linux&logoColor=white" alt="Linux"></a>
 </p>
@@ -18,23 +18,29 @@
   <b>NoxarTerm Remastered</b> is a powerful and lightweight Linux environment for Android, designed to bring a full terminal experience to your mobile device.
 </p>
 
-NoxarTerm Remastered is a specialized fork of [Tiny Container](https://github.com/cateners/tiny_container) by **cateners**, with a completely revamped terminal UI, optimized menu systems, and critical bug fixes for a smoother, more modern experience. Starting with **v1.2.0**, the terminal runs on the [Termux](https://github.com/termux/termux-app) engine instead of the old `terminal-lib` backend.
+NoxarTerm Remastered is a specialized fork of [Tiny Container](https://github.com/cateners/tiny_container) by **cateners**, with a completely revamped terminal UI, optimized menu systems, and critical bug fixes for a smoother, more modern experience. Starting with **v1.2.0**, the terminal runs on the [Termux](https://github.com/termux/termux-app) engine instead of the old `terminal-lib` backend; **v1.2.1** brings Termux-style hold-to-repeat extra keys.
 
 > [!WARNING]
 > **Do NOT install NoxarTerm Remastered together with the original Tiny Container.**
 > Both apps use the same package name, data directory, and container paths. Installing them side-by-side will cause conflicts, corrupted containers, and crashes. Please uninstall the original Tiny Container first before installing NoxarTerm Remastered.
 
 > [!IMPORTANT]
-> **Upgrading from an older NoxarTerm (for example v1.1.0) to v1.2.0?**
-> v1.2.0 has a **different signing signature** and adds new native/Gradle libraries, so an in-place update will fail with a signature conflict. **Uninstall the old NoxarTerm first, then install v1.2.0.** Uninstalling deletes the app's private data and container files, so **back up everything important first** — rootfs images, configs, container data, and launcher shortcuts. Files saved in shared Android storage are usually unaffected, but back those up too if you're unsure.
+> **Upgrading from NoxarTerm v1.1.0 to v1.2.0?**
+> v1.2.0 introduced a **different signing signature** and new native/Gradle libraries, so an in-place update from v1.1.0 will fail with a signature conflict. **Uninstall v1.1.0 first, then install v1.2.0.** Uninstalling deletes the app's private data and container files, so **back up everything important first** — rootfs images, configs, container data, and launcher shortcuts. Files saved in shared Android storage are usually unaffected, but back those up too if you're unsure.
+> **Already on v1.2.0 or newer?** No uninstall needed — v1.2.1 and later update normally over v1.2.0, with your data intact.
 
 ---
 
 ## ✨ What’s Different in Remastered?
 
-This is not just a rebrand. **v1.2.0 is a major engine upgrade** on top of the revamped UI.
+This is not just a rebrand. **v1.2.0 was a major engine upgrade** on top of the revamped UI, and **v1.2.1 refines the extra keys to behave like Termux**.
 
-### Terminal engine (new in v1.2.0)
+### New in v1.2.1
+
+- **Hold-to-repeat extra keys:** the arrow keys (`←`, `↑`, `↓`, `→`) now **repeat continuously while held** — no more tap-tap-tap to move the cursor in `nano`, `vim`, `less`, or `tmux`. After a short 400 ms hold, key events fire every 80 ms until you release, just like Termux. Repeat also stops cleanly if the view detaches.
+- **Real key events into the Termux view:** `TermuxExtraKeysView` now attaches directly to `TerminalView` and sends proper `onKeyDown`/`onKeyUp` events with the active `Ctrl`/`Alt`/`Shift`/`Fn` meta state, so control keys translate to the right ANSI sequences. The `/` key sends its code point via `inputCodePoint` with haptic feedback.
+
+### Terminal engine (introduced in v1.2.0)
 
 - **Switched from `terminal-lib` (neoterm/Nethunter) to the Termux stack:** the app now bundles its own [`terminal-emulator`](terminal-emulator) and [`terminal-view`](terminal-view) Gradle modules from [termux/termux-app](https://github.com/termux/termux-app) — session/PTY handling and rendering are now done by Termux code, with better escape-sequence compatibility and text selection.
 - **Extra keys rewritten:** the reflection hack on the old `ExtraKeysView` is gone. The new `TermuxExtraKeysView` is built for the Termux `TerminalViewClient`, with `Esc`, `Tab`, `Ctrl`/`Alt` toggles, arrow keys, `Home`/`End`, `/`, and an `IME` toggle; `Shift`/`Fn` states are wired through the client as well.
@@ -47,7 +53,7 @@ This is not just a rebrand. **v1.2.0 is a major engine upgrade** on top of the r
 - **Termux:X11 server controls in Settings:** dedicated **Termux X11 Server** item with **Start/Stop** buttons and a live **Running** / **Not running** status. Starting reads the `x11` feature arguments from your container config and launches the bundled Termux:X11 `CmdEntryPointService` — no separate X11 app needed.
 - **Restart Audio Server action:** restart the TinyAudio client from Settings when sound stops. TinyAudio also now **auto-reconnects continuously** instead of giving up after 60 seconds.
 - **Signal 9 handling improved:** the old full-screen `Signal9Activity` was removed and replaced by a tap-to-open notification. Intentional session kills are no longer misreported as phantom signal-9 crashes.
-- **Build updates:** version bumped to **1.2.0** (versionCode 2), NDK pinned to `27.2.12479018`, and Shizuku API/provider dependencies declared explicitly.
+- **Build updates:** version now **1.2.1** (versionCode 3), NDK pinned to `27.2.12479018`, and Shizuku API/provider dependencies declared explicitly.
 
 If you use a fancy prompt, file manager, or TUI app, you will immediately see the difference.
 
@@ -76,7 +82,7 @@ If you use a fancy prompt, file manager, or TUI app, you will immediately see th
 - 🐧 **Linux on Android:** Run a full Linux environment directly on your Android device.
 - 🧩 **Termux Terminal Engine:** `terminal-emulator` + `terminal-view` bundled locally for better terminal fidelity and rendering.
 - 🎨 **Enhanced Terminal UI:** A redesigned terminal interface for better aesthetics and readability.
-- ⌨️ **Improved Extra Keys:** A new Termux-compatible extra keys bar with a cleaner layout and more reliable controls.
+- ⌨️ **Improved Extra Keys:** A Termux-compatible extra keys bar with hold-to-repeat arrow keys, proper modifier keys, and a cleaner layout.
 - 📟 **ADB Terminal (Shizuku):** Run ADB/shell commands from within the app. **Requires Shizuku to be installed, active, and granted permission**; if Shizuku is unavailable or inactive, this feature cannot be used.
 - 🖥️ **Termux:X11 Server Control:** Start/stop the in-app X11 server from Settings with live status.
 - 🔊 **Audio Recovery:** Manual "Restart Audio Server" action plus continuous TinyAudio auto-reconnect.
@@ -102,8 +108,8 @@ Explore the new look and feel of NoxarTerm Remastered:
 
 ### Installation
 
-1. **Back up your data first.** Uninstalling the old app permanently removes its private data and container files.
-2. **Uninstall any older NoxarTerm build (including v1.1.0).** v1.2.0 uses a different signature and extra libraries, so updating directly will fail with a signature mismatch. Also uninstall the original Tiny Container if present — see the warnings above.
+1. **Back up your data first (only if you need to uninstall).** Uninstalling permanently removes the app's private data and container files; normal updates from v1.2.0 onward keep your data.
+2. **Uninstall NoxarTerm v1.1.0 first if that's what you're upgrading from.** v1.2.0 changed the signing signature and added libraries, so v1.1.0 → v1.2.0 cannot be updated in place. Already on v1.2.0 or newer? Skip the uninstall and just update normally. Also uninstall the original Tiny Container if present — see the warnings above.
 3. Download the latest `.apk` from the [Releases](../../releases) section.
 4. Enable **"Install from Unknown Sources"** in your Android device settings.
 5. Install the APK and launch **NoxarTerm Remastered**.
@@ -143,6 +149,7 @@ Then import it in the app via the **Import** button.
 ---
 
 > **Tip:**
+> - **Hold** an arrow key on the extra keys bar to repeat it continuously — handy in `nano`, `vim`, or `less`.
 > - Tap the floating controls to toggle the extra keys bar (Linux terminal) or return from ADB Terminal to the Linux terminal.
 > - If Android kills the container process (signal 9), tap the **Terminal killed (signal 9)** notification to jump back into NoxarTerm.
 

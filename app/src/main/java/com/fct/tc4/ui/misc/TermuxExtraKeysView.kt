@@ -1,8 +1,14 @@
 package com.fct.tc4.ui.misc
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -11,6 +17,12 @@ import com.termux.view.TerminalView
 /**
  * Minimal extra-keys bar compatible with NoxarTerm's TerminalFragment wiring,
  * backed by Termux terminal engine (TerminalView/TerminalViewClient modifiers).
+ *
+ * Keys are delivered to [TerminalView] via [TerminalView.onKeyDown] (for control keys such as
+ * arrows / ESC / TAB / HOME / END, which get translated to ANSI escape sequences) and
+ * [TerminalView.inputCodePoint] (for literal text such as "/"). Modifier state (CTRL/ALT/SHIFT/FN)
+ * is tracked as toggle buttons and included in the key event meta state. Arrow keys repeat on
+ * long press so you don't have to tap-tap-tap in nano/vim.
  */
 class TermuxExtraKeysView @JvmOverloads constructor(
     context: Context,
@@ -19,6 +31,8 @@ class TermuxExtraKeysView @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     var onToggleIme: (() -> Unit)? = null
+
+    private var terminalView: TerminalView? = null
 
     private var ctrlActive = false
     private var altActive = false
@@ -31,13 +45,22 @@ class TermuxExtraKeysView @JvmOverloads constructor(
     private var shiftButton: Button? = null
     private var fnButton: Button? = null
 
+    // Long-press repeat for arrow keys etc.
+    private val repeatHandler = Handler(Looper.getMainLooper())
+    private var repeatRunnable: Runnable? = null
+
     init {
         orientation = VERTICAL
         buildDefaultKeys()
     }
 
-    fun attachTerminalView(@Suppress("UNUSED_PARAMETER") terminalView: TerminalView) {
-        // Termux engine queries modifier state via TerminalViewClient; no direct attach needed.
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        stopRepeat()
+    }
+
+    fun attachTerminalView(terminalView: TerminalView) {
+        this.terminalView = terminalView
     }
 
     fun setTextColor(color: Int) {
@@ -79,19 +102,19 @@ class TermuxExtraKeysView @JvmOverloads constructor(
         addView(row1)
         addView(row2)
 
-        addKey(row1, "ESC") { sendKey(android.view.KeyEvent.KEYCODE_ESCAPE) }
-        addKey(row1, "TAB") { sendKey(android.view.KeyEvent.KEYCODE_TAB) }
+        addKey(row1, "ESC", KeyEvent.KEYCODE_ESCAPE, repetitive = false)
+        addKey(row1, "TAB", KeyEvent.KEYCODE_TAB, repetitive = false)
         ctrlButton = addToggle(row1, "CTRL") { ctrlActive = !ctrlActive; updateModifierStyles() }
         altButton = addToggle(row1, "ALT") { altActive = !altActive; updateModifierStyles() }
-        addKey(row1, "END") { sendKey(android.view.KeyEvent.KEYCODE_MOVE_END) }
-        addKey(row1, "/") { sendKey(android.view.KeyEvent.KEYCODE_SLASH) }
+        addKey(row1, "END", KeyEvent.KEYCODE_MOVE_END, repetitive = false)
+        addTextKey(row1, "/")
 
-        addKey(row2, "←") { sendKey(android.view.KeyEvent.KEYCODE_DPAD_LEFT) }
-        addKey(row2, "↑") { sendKey(android.view.KeyEvent.KEYCODE_DPAD_UP) }
-        addKey(row2, "↓") { sendKey(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
-        addKey(row2, "→") { sendKey(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
-        addKey(row2, "HOME") { sendKey(android.view.KeyEvent.KEYCODE_MOVE_HOME) }
-        addKey(row2, "IME") { onToggleIme?.invoke() }
+        addKey(row2, "←", KeyEvent.KEYCODE_DPAD_LEFT, repetitive = true)
+        addKey(row2, "↑", KeyEvent.KEYCODE_DPAD_UP, repetitive = true)
+        addKey(row2, "↓", KeyEvent.KEYCODE_DPAD_DOWN, repetitive = true)
+        addKey(row2, "→", KeyEvent.KEYCODE_DPAD_RIGHT, repetitive = true)
+        addKey(row2, "HOME", KeyEvent.KEYCODE_MOVE_HOME, repetitive = false)
+        addKey(row2, "IME", null, onClick = { onToggleIme?.invoke() }, repetitive = false)
 
         updateModifierStyles()
     }
@@ -102,9 +125,43 @@ class TermuxExtraKeysView @JvmOverloads constructor(
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    private fun addKey(row: LinearLayout, label: String, onClick: () -> Unit): Button {
+    /** Control key (ESC, arrows, etc.): press → onKeyDown, release → onKeyUp, long-press repeats. */
+    private fun addKey(
+        row: LinearLayout,
+        label: String,
+        keyCode: Int?,
+        onClick: (() -> Unit)? = null,
+        repetitive: Boolean = false
+    ): Button {
         val b = makeButton(label)
-        b.setOnClickListener { onClick() }
+        b.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (keyCode != null) keyDown(keyCode)
+                    else onClick?.invoke()
+                    if (repetitive && keyCode != null) startRepeat(keyCode)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (keyCode != null) keyUp(keyCode)
+                    stopRepeat()
+                    true
+                }
+                else -> false
+            }
+        }
+        row.addView(b)
+        buttons.add(b)
+        return b
+    }
+
+    /** Literal text key (e.g. "/"): sends code points via inputCodePoint on tap. */
+    private fun addTextKey(row: LinearLayout, text: String): Button {
+        val b = makeButton(text)
+        b.setOnClickListener {
+            sendText(text)
+            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        }
         row.addView(b)
         buttons.add(b)
         return b
@@ -141,16 +198,71 @@ class TermuxExtraKeysView @JvmOverloads constructor(
         }
     }
 
-    private fun sendKey(keyCode: Int) {
-        val tv = findTerminalView() ?: return
-        tv.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
-        tv.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+    private fun keyDown(keyCode: Int) {
+        val tv = terminalView ?: return
+        val metaState = buildMetaState()
+        val now = SystemClock.uptimeMillis()
+        val event = KeyEvent(
+            now, now, KeyEvent.ACTION_DOWN, keyCode,
+            0, metaState,
+            0, 0,
+            KeyEvent.FLAG_VIRTUAL_HARD_KEY or KeyEvent.FLAG_FROM_SYSTEM,
+            InputDevice.SOURCE_KEYBOARD
+        )
+        if (!tv.onKeyDown(keyCode, event)) {
+            // Fallback: if onKeyDown didn't handle it, try sending as text
+            val ch = event.getUnicodeChar(metaState)
+            if (ch != 0) {
+                tv.inputCodePoint(TerminalView.KEY_EVENT_SOURCE_VIRTUAL_KEYBOARD, ch, ctrlActive, altActive)
+            }
+        }
     }
 
-    private fun findTerminalView(): TerminalView? {
-        val root = rootView ?: return null
-        val id = resources.getIdentifier("terminal_view", "id", context.packageName)
-        return if (id != 0) root.findViewById(id) else null
+    private fun keyUp(keyCode: Int) {
+        val tv = terminalView ?: return
+        val metaState = buildMetaState()
+        val now = SystemClock.uptimeMillis()
+        val event = KeyEvent(
+            now, now, KeyEvent.ACTION_UP, keyCode,
+            0, metaState,
+            0, 0,
+            KeyEvent.FLAG_VIRTUAL_HARD_KEY or KeyEvent.FLAG_FROM_SYSTEM,
+            InputDevice.SOURCE_KEYBOARD
+        )
+        tv.onKeyUp(keyCode, event)
+    }
+
+    private fun sendText(text: String) {
+        val tv = terminalView ?: return
+        text.codePoints().forEach { codePoint ->
+            tv.inputCodePoint(TerminalView.KEY_EVENT_SOURCE_VIRTUAL_KEYBOARD, codePoint, ctrlActive, altActive)
+        }
+    }
+
+    private fun buildMetaState(): Int {
+        var state = 0
+        if (ctrlActive) state = state or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        if (altActive) state = state or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        if (shiftActive) state = state or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        if (fnActive) state = state or KeyEvent.META_FUNCTION_ON
+        return state
+    }
+
+    private fun startRepeat(keyCode: Int) {
+        stopRepeat()
+        val runnable = object : Runnable {
+            override fun run() {
+                keyDown(keyCode)
+                repeatHandler.postDelayed(this, 80)
+            }
+        }
+        repeatRunnable = runnable
+        repeatHandler.postDelayed(runnable, 400)
+    }
+
+    private fun stopRepeat() {
+        repeatRunnable?.let { repeatHandler.removeCallbacks(it) }
+        repeatRunnable = null
     }
 
     private fun updateModifierStyles() {
